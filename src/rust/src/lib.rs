@@ -952,10 +952,12 @@ fn regex(pattern: &str) -> extendr_api::Result<regex::bytes::Regex> {
 /// scattered in memory, so reading them on one thread would take most of
 /// the time. R_CHAR() and LENGTH() only read memory; R doesn't promise they
 /// are thread-safe, but data.table has read strings from threads for years.
-/// Each chunk gets its own state from `init`, such as regex clones: threads
-/// sharing one regex contend for its cache, and cloning per rayon task
-/// costs more than it saves. Latin1 strings are converted, as `utf8()` says.
-fn per_string<T: Clone + Send + Sync, S>(
+/// Each thread gets its own state from `init`, such as regex clones:
+/// threads sharing one regex contend for its cache. A clone starts with an
+/// empty cache, and warming it can cost more than the search, as for an
+/// alternation of 1000 words, so the state lasts for all of a thread's
+/// chunks rather than one. Latin1 strings are converted, as `utf8()` says.
+fn per_string<T: Clone + Send + Sync, S: Send>(
     out: &mut [T],
     x: &[usize],
     na: T,
@@ -965,28 +967,36 @@ fn per_string<T: Clone + Send + Sync, S>(
 ) {
     let na_ptr = unsafe { R_NaString } as usize;
     // One chunk, from position `start` of `x`.
-    let run = |start: usize, out: &mut [T], x: &[usize]| {
-        let mut s = init();
+    let run = |s: &mut S, start: usize, out: &mut [T], x: &[usize]| {
         let mut buf = Vec::new();
         for (j, (o, &p)) in out.iter_mut().zip(x).enumerate() {
             *o = if p == na_ptr {
                 na.clone()
             } else {
-                f(&mut s, start + j, unsafe { utf8(p, &mut buf) })
+                f(s, start + j, unsafe { utf8(p, &mut buf) })
             };
         }
     };
     if x.len() < 2 * REGEX_PER_THREAD {
-        return run(0, out, x);
+        return run(&mut init(), 0, out, x);
     }
     // 4 chunks per thread, so threads that finish early take more.
     pool(nthreads).install(|| {
         let nt = rayon::current_num_threads().min(x.len() / REGEX_PER_THREAD);
         let chunk = x.len().div_ceil(4 * nt);
+        // A state per thread of the pool, made when it takes its first
+        // chunk. Only that thread locks it, so the lock never waits.
+        let states: Vec<Mutex<Option<S>>> = (0..rayon::current_num_threads())
+            .map(|_| Mutex::new(None))
+            .collect();
         out.par_chunks_mut(chunk)
             .zip(x.par_chunks(chunk))
             .enumerate()
-            .for_each(|(c, (out, x))| run(c * chunk, out, x))
+            .for_each(|(c, (out, x))| {
+                let t = rayon::current_thread_index().unwrap_or(0);
+                let mut s = states[t].lock().unwrap_or_else(|e| e.into_inner());
+                run(s.get_or_insert_with(&init), c * chunk, out, x)
+            })
     });
 }
 
@@ -1061,7 +1071,7 @@ fn patterns(pattern: &Robj, fixed: bool, nthreads: i32) -> extendr_api::Result<P
     Ok(Patterns { res, which })
 }
 
-/// Runs `f` on each string of `x` with its regex from `p`. Each chunk clones
+/// Runs `f` on each string of `x` with its regex from `p`. Each thread clones
 /// a regex the first time it needs it, and each clone builds its own cache;
 /// an `NA` pattern gives `na`. With many distinct patterns, the strings are
 /// sorted by pattern first, so each chunk meets only a few of them.

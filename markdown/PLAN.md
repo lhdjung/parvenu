@@ -169,7 +169,14 @@ with the same result, which is a use case, not a function.
   read memory, but R doesn't promise they are thread-safe; data.table relies
   on the same. Reading on R's thread instead made it 2-3x slower, because
   strings are scattered in memory.
-- Each chunk clones the regex: threads sharing one contend for its cache.
+- Each thread clones the regex: threads sharing one contend for its cache.
+  A clone per chunk, 4 per thread, warmed a new cache in each chunk, which
+  for an alternation of 1000 terms took longer than the search: 1e5
+  strings took 30ms on 1 thread and 23ms on 8, where stringrs took 20ms.
+  With a clone per thread, 12ms and 11ms (simple regexes unchanged). The
+  clones still start cold in each call; stringrs keeps its regexes, so
+  repeated calls find their caches warm. With a new pattern each call,
+  stringrs takes 28ms and parvenu 17ms.
 - Compiling the regex costs about 70us, so the first call on a pattern
   with fewer than a few hundred strings is slower than `grepl(perl = TRUE)`.
   The last compiled regex is kept, so repeats cost nothing (100 strings:

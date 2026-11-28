@@ -47,17 +47,17 @@ elements, a factor takes about a tenth of the time:
 
 | 10 million elements | Character | Factor |
 |:--|--:|--:|
-| `par_match()` in 10 million strings, 100 distinct values | 79ms | 8ms |
-| `par_match()` in 10 million strings, 100,000 distinct values | 107ms | 16ms |
+| `par_match()` in 10 million strings, 100 distinct values | 89ms | 8ms |
+| `par_match()` in 10 million strings, 100,000 distinct values | 126ms | 17ms |
 | `par_detect()`, 100 distinct values | 36ms | 4ms |
-| `par_detect()`, 100,000 distinct values | 75ms | 6ms |
+| `par_detect()`, 100,000 distinct values | 62ms | 6ms |
 
 Base `match()` takes 2.3s and 1.6s for the two lookups, factor or not.
 
 So keep such a column as a factor if it already is one, rather than
 calling `as.character()` on it first. Converting a character column with
-`par_factor()` pays off if you use it more than once. It takes 33ms for
-100 distinct values, but 0.56s for 100,000, most of it sorting the levels.
+`par_factor()` pays off if you use it more than once. It takes 36ms for
+100 distinct values, but 0.54s for 100,000, most of it sorting the levels.
 
 ## Ask for no more than you need
 
@@ -68,9 +68,9 @@ faster than one that returns strings. For one regex in 100,000 strings:
 | Function | Returns | Time |
 |:--|:--|--:|
 | `par_detect()` | logical | 2.2ms |
-| `par_count()` | integer | 2.9ms |
+| `par_count()` | integer | 2.8ms |
 | `par_locate()` | integer matrix | 3.0ms |
-| `par_extract()` | strings | 8.5ms |
+| `par_extract()` | strings | 8.2ms |
 | `par_extract_all()` | list of strings | 10ms |
 | `par_replace_all()` | strings | 12ms |
 
@@ -87,24 +87,24 @@ in `par_detect()`. With `(?i)` in front, it is not.
 
 | Call | Time |
 |:--|--:|
-| `par_detect()`, alternation | 51ms |
-| `par_detect()`, alternation with `(?i)` | 15s |
-| `par_match_term()` | 18ms |
+| `par_detect()`, alternation | 15ms |
+| `par_detect()`, alternation with `(?i)` | 16s |
+| `par_match_term()` | 14ms |
 | `par_match_term(ignore_case = TRUE)` | 18ms |
 
 The term functions also keep the automaton of the last `terms`. Building
 it for 10,000 terms takes most of the 11ms that a first search of 100
 strings needs. A call that repeats the same `terms`, as on every keystroke
-in a Shiny app, takes 0.16ms. The same goes for the last regex of
+in a Shiny app, takes 0.15ms. The same goes for the last regex of
 `par_detect()` and its relatives.
 
 ## One call, not one per chunk
 
 A single call on the whole input beats splitting it across R processes
 that each call parvenu. Counting a regex in 400,000 strings takes 35ms in
-one call, and 96ms split across 8 forked workers, since the workers have
+one call, and 0.12s split across 8 forked workers, since the workers have
 to start and the results have to come back. Giving each worker one thread
-doesn't help: 103ms. Use process pools
+still takes 98ms. Use process pools
 for R code that parvenu doesn't cover.
 
 The default is all cores. On a machine you share, set
@@ -123,8 +123,8 @@ starts right above that size and grows with it:
 | Elements | `match()` | `par_match()` |
 |--:|--:|--:|
 | 1,000 | 0.01ms | 0.02ms |
-| 10,000 | 0.34ms | 0.10ms |
-| 100,000 | 18ms | 0.7ms |
+| 10,000 | 0.34ms | 0.09ms |
+| 100,000 | 18ms | 0.6ms |
 
 The text functions always run in Rust, since their results differ from
 base R's. Below 5,000 strings they use one thread.
@@ -154,7 +154,7 @@ takes 11ms.
 **Times in a time zone other than UTC.** `par_as_posixct()` reads UTC
 times directly. In other zones, base R's code places the local times, on
 days with a change of clock every one of them. A million times over 54
-years take 13ms in UTC and 0.34s in `"Europe/Berlin"`, against 14s and 22s
+years take 11ms in UTC and 0.29s in `"Europe/Berlin"`, against 14s and 22s
 in base. If your times are in UTC, say `tz = "UTC"` rather than leaving
 the session's time zone to decide.
 
@@ -183,7 +183,7 @@ price <- c(1.5, 2.25, 1.5)
 par_table(as.integer(round(price * 100)))
 ```
 
-For 10 million values, that is 0.45s against 4.1s.
+For 10 million values, that is 28ms against 3.8s.
 
 **Sorted values in `par_find_interval()`.** Base `findInterval()` is
 already fast when `x` is sorted, since it doesn't search from scratch for
