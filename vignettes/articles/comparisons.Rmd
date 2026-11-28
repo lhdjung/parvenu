@@ -1,0 +1,212 @@
+---
+title: "parvenu and other packages"
+description: >
+  Timings against stringi, stringfish, ahocorasick, stringrs, collapse,
+  data.table, and pools of R processes, with what each package covers that
+  the others don't.
+---
+
+Other packages also make R faster at some of what parvenu does. This
+article times parvenu against them, explains where the differences come
+from, and lists what each package has that the others don't. Where another
+package is as fast or faster, it says so.
+
+The timings come from the scripts in
+[`bench/`](https://github.com/lhdjung/parvenu/tree/main/bench), each named
+below, run on an Apple M3 with 8 cores. Next to each script, a `.out` file
+holds its output, with the R version and the versions of the packages. The
+numbers are medians, rounded. Unless a table says otherwise, parvenu runs
+on all 8 cores, and each script checks that the packages agree before
+timing them.
+
+## Summary
+
+| Package | What it is | Overlap with parvenu | Faster |
+|---|---|---|---|
+| [stringi](https://stringi.gagolewski.com) | String processing with ICU, on one thread | Regex and literal search | parvenu, by 10 to 10,000 times |
+| [stringfish](https://github.com/traversc/stringfish) | String functions on several threads, with PCRE2 | Detecting, replacing, `match()` | parvenu, except replacing in every string |
+| [ahocorasick](https://github.com/Yousa-Mirage/r-ahocorasick) | The aho-corasick crate, on one thread | The `_term` functions | parvenu, by 5 to 13 times |
+| [stringrs](https://github.com/brancengregory/stringrs) | The regex crate, on several threads | `par_detect()` | parvenu, by 2 to 25 times |
+| [collapse](https://sebkrantz.github.io/collapse/) | Fast statistical and data functions in C | `match()`, `duplicated()`, `unique()`, `factor()`, `rowsum()` | Mixed: parvenu for numbers and lookups, collapse for some string and grouping tasks |
+| [data.table](https://rdatatable.gitlab.io/data.table/) | Fast data frames, with functions such as `frank()` | `rank()`, `duplicated()`, row matching | Mostly parvenu |
+| [mizu](https://github.com/shikokuchuo/mizu), [mirai](https://mirai.r-lib.org), [mori](https://github.com/shikokuchuo/mori) | Any R code on pools of R processes | Anything parvenu covers | parvenu, by 15 to 140 times |
+
+## stringi
+
+stringi is the most complete string package for R, and the one that
+stringr is built on. It runs on one thread, with the ICU regex engine,
+which backtracks. The README times it alongside base R:
+
+| Task | stringi | parvenu |
+|---|---|---|
+| Which of 100,000 strings contain any of 1,000 terms | 8.4s | 8ms |
+| Which of 1,000 terms each of 100,000 strings contains first, one search per term | 4.9s | 2.5ms |
+| Replace 1,000 terms in 100,000 strings | 3.7s | 21ms |
+| Any of 10,000 terms, in 100,000 strings | 43s | 4.3ms |
+| Extract a match or a group from 1 million strings | 0.2-5s | 0.02-0.21s |
+
+stringi covers far more than search: splitting, padding, collation,
+transliteration, normalization, dates, and the rest of ICU. For search
+alone, parvenu is faster for two reasons: Rust's regex crate doesn't
+backtrack and compiles an alternation of literal terms into one automaton,
+and the work is spread across threads.
+
+## stringfish and ahocorasick
+
+[stringfish](https://github.com/traversc/stringfish) runs common string
+functions on several threads, with PCRE2 for regexes.
+[ahocorasick](https://github.com/Yousa-Mirage/r-ahocorasick) wraps the same
+Rust crate as parvenu's `_term` functions, on one thread. Where they
+overlap, parvenu is faster in all but one case. On 1 million strings of
+about 22 bytes
+([`bench/stringfish-ahocorasick.R`](https://github.com/lhdjung/parvenu/blob/main/bench/stringfish-ahocorasick.R)):
+
+| Task | Other package | parvenu |
+|---|---|---|
+| Which strings contain any of 1,000 terms | ahocorasick: 0.31s | 28ms |
+| Hits of 1,000 terms in each string | ahocorasick: 0.26s | 31ms |
+| Where each hit of 1,000 terms is | ahocorasick: 0.36s | 40ms |
+| Replace 1,000 terms | ahocorasick: 0.53s | 84ms |
+| Detect a regex | stringfish: 30ms | 8ms |
+| Detect an alternation of 1,000 terms, in 100,000 strings | stringfish: 2.8s | 12ms |
+| Replace every digit, so that every string changes | stringfish: 0.17s | 0.21s |
+| `match()` of 10 million strings in 1 million keys | stringfish: 0.50s | 38ms |
+
+The gains have different sources:
+
+- **ahocorasick: threads, and the cost per string.** The search itself
+  takes the same time in both, since it is the same automaton. But
+  ahocorasick copies each string into Rust first, which costs more than
+  searching a short string. For long documents, the gap is about the number
+  of cores: on 10,000 strings of 2,200 bytes, the same text, both take
+  0.15s on one thread, and parvenu takes 27ms on 8.
+- **stringfish: the regex engine.** Both scale with threads. But PCRE2
+  backtracks, and Rust's regex crate doesn't. On one thread, parvenu
+  detects a regex 3 to 5 times faster. It also compiles an alternation of
+  literal terms into one automaton, where PCRE2 tries the terms one by one.
+  Replacing is closer: only R's own thread can make R strings, and that
+  takes most of the time when many strings change. stringfish is faster
+  where every string changes.
+
+Some functions are in only one of the packages:
+
+- **Only parvenu:** counting, extracting, and locating regex matches, and
+  capture groups. For terms: the first term in the order of `terms`,
+  weights, whole words, regex terms, and ignoring case beyond ASCII. And
+  the whole base R family, from `match()` and `duplicated()` to dates and
+  `rank()`, of which stringfish covers only `match()`.
+- **Only stringfish:** splitting, substrings, pasting, `nchar()`, trimming,
+  case and encoding conversion, and reading and writing lines. Its
+  functions return their own lazy strings, so a chain of stringfish calls
+  makes R strings only at the end.
+- **Only ahocorasick:** searching files, also as a stream. Its
+  leftmost-longest matching is `par_replace_term()` with the longest terms
+  first.
+
+## stringrs
+
+[stringrs](https://github.com/brancengregory/stringrs) has one function,
+`string_detect()`, a faster `stringr::str_detect()`. Like `par_detect()`,
+it uses Rust's regex crate on several threads, so the two find the same
+matches. Given several patterns, it returns a tibble with a column per
+pattern. On 1 million strings of about 22 bytes
+([`bench/stringrs.R`](https://github.com/lhdjung/parvenu/blob/main/bench/stringrs.R)):
+
+| Task | base R | stringrs | parvenu, 1 thread | parvenu |
+|---|---|---|---|---|
+| Detect `[aeiou]{3}[0-9]` | 0.18s | 0.11s | 43ms | 10ms |
+| Detect `^q.*z\s` | 46ms | 0.10s | 23ms | 4ms |
+| Detect `abc` | 62ms | 0.10s | 20ms | 4ms |
+| Detect `abc` with `fixed = TRUE` | | 43ms | 21ms | 4ms |
+| Detect in 10,000 strings of 2,200 bytes | | 14ms | 52ms | 7ms |
+| Detect in 1,000 strings, 1,000 times | | 0.23s | 57ms | 58ms |
+| Detect an alternation of 1,000 terms, in 100,000 strings | | 19ms | | 9ms |
+| Detect each of 10 regexes, in 100,000 strings | | 79ms | | 14ms |
+| Detect each of 100 regexes, in 100,000 strings | | 0.60s | | 0.17s |
+
+- **Copying the strings.** stringrs copies each string into Rust on R's
+  thread before it searches, about 0.1s per million short strings. That
+  takes longer than the search, so base R's `grepl(perl = TRUE)` beats it
+  on simple patterns. parvenu's threads read the strings in R's memory. On
+  long strings, the copy matters less, and stringrs comes closer.
+- **Small inputs.** On 1,000 strings, a call takes stringrs 0.23ms and
+  parvenu 0.06ms. Part of the difference is a loop in R over the bytes of
+  the pattern, which looks for backreferences to choose an engine. For an
+  alternation of 1,000 terms, that loop alone takes 1ms.
+- **Several patterns.** For the same answer as a tibble of one column per
+  pattern, call `par_detect()` once per pattern, as in the table above.
+  `par_match_term_all(fixed = FALSE)` searches for all patterns in one pass
+  and returns the matching pairs of string and pattern instead. It takes
+  4ms for 10 regexes and 7ms for 100.
+- **Alternations.** A large alternation needs a large automaton, which
+  the regex crate builds as it searches, in a cache per copy of the regex.
+  stringrs keeps each regex between calls, so in a benchmark, its caches
+  are already warm. parvenu builds them again in each call, once per
+  thread. With a new alternation in each call, stringrs takes 28ms and
+  parvenu 17ms. For literal terms, `par_match_term()` takes 3ms.
+
+stringrs also differs in its edge cases. It stops with an error for `NA`,
+where parvenu returns `NA`, and it doesn't convert latin1 strings, so
+`"café"` in latin1 doesn't match `"é"`. What it has that
+parvenu lacks is backreferences and lookaround, through the fancy-regex crate, which
+`par_detect()` doesn't support. For those, use `grepl(perl = TRUE)`.
+
+## collapse and data.table
+
+[collapse](https://sebkrantz.github.io/collapse/) has fast versions of many
+base R functions, and
+[data.table](https://rdatatable.gitlab.io/data.table/) has some of its own,
+such as `frank()` and `uniqueN()`. Both are written in C and are very
+fast already. Where the work is bound by memory rather than by the CPU,
+threads gain little, and collapse can be faster. On 10 million elements,
+for `duplicated()` and `unique()` 1 million of them distinct (`bench/par-match.R`,
+`bench/par-duplicated.R`, `bench/par-unique.R`, `bench/base-functions.R`,
+and `bench/par-match-rows.R`):
+
+| Task | base R | collapse | data.table | parvenu |
+|---|---|---|---|---|
+| `match()` of 10 million integers into 1 million keys | 0.25s | 0.18s | | 14ms |
+| `match()` of 10 million strings into 10 million | 2.2s | 0.43s | | 0.22s |
+| `duplicated()`, integers | 0.49s | 85ms | 0.17s | 42ms |
+| `duplicated()`, doubles | 0.74s | 0.18s | 0.44s | 47ms |
+| `duplicated()`, strings | 1.7s | 0.15s | 0.63s | 0.27s |
+| `duplicated()`, rows of a data frame | | 0.48s | 0.59s | 0.33s |
+| `unique()`, integers | 0.57s | 48ms | | 51ms |
+| `unique()`, strings | 1.8s | 99ms | | 0.13s |
+| `rank()`, doubles | 9.9s | | 0.54s | 0.21s |
+| `rank()`, integers with many ties | 11.7s | | 0.23s | 0.29s |
+| `rowsum()` into 100,000 groups | 2.0s | 0.11s | | 0.21s |
+| `factor()` of strings | 1.0s | 0.11s | | 0.40s |
+| Match rows on two integer columns | | 0.42s | 1.9s | 0.24s |
+
+collapse's `fsum()` and `qF()` beat `par_rowsum()` and `par_factor()`, and
+its `fduplicated()` and `funique()` are faster on strings. data.table's
+`frank()` is faster on integers with many ties. Not every collapse function
+gives base R's results: `qF()` orders the levels its own way. parvenu's
+base R family always does, so it can replace base R in code that already
+works.
+
+## Pools of R processes
+
+[mizu](https://github.com/shikokuchuo/mizu) and
+[mirai](https://mirai.r-lib.org) run any R code in parallel, on pools of R
+processes. [mori](https://github.com/shikokuchuo/mori) shares R objects
+with such processes without copying them. parvenu is narrower: it has its
+own multithreaded versions of particular functions. Use the pools for
+model fits, bootstraps, and any other R code that parvenu doesn't cover.
+For the functions it does cover, a single parvenu call is much faster than
+splitting the input across workers that each call base R. Each worker
+still runs base R's code on one core. Also, the input has to reach the
+workers, and the results have to come back. With the pools already started
+([`bench/process-pools.R`](https://github.com/lhdjung/parvenu/blob/main/bench/process-pools.R)):
+
+| Task | Base R | mizu | mirai | mirai + mori | parvenu |
+|---|---|---|---|---|---|
+| `grepl(perl = TRUE)` on 1 million strings | 0.25s | 0.58s | 0.15s | 0.15s | 10ms |
+| `match()` of 10 million integers into 1 million keys | 0.25s | 0.62s | 0.37s | 0.29s | 15ms |
+| `as.Date()` on 1 million strings | 4.6s | 1.2s | 0.99s | 0.96s | 7ms |
+
+On one thread, parvenu takes 56ms, 71ms, and 33ms for these tasks. So most
+of its lead over base R comes from its own code rather than from threads:
+a regex engine that doesn't backtrack, a faster hash table, and a parser
+for the common date formats.

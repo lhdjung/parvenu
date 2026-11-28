@@ -1,0 +1,102 @@
+Threads: 8 
+
+Detect [aeiou]{3}[0-9] in 1e6 strings
+# A tibble: 4 × 2
+  expression    median
+  <bch:expr>  <bch:tm>
+1 base        177.93ms
+2 stringrs    109.74ms
+3 parvenu_1     42.8ms
+4 parvenu_all   9.88ms
+
+Detect ^q.*z\s in 1e6 strings
+# A tibble: 4 × 2
+  expression    median
+  <bch:expr>  <bch:tm>
+1 base         46.22ms
+2 stringrs    103.18ms
+3 parvenu_1    22.73ms
+4 parvenu_all   4.38ms
+
+Detect abc in 1e6 strings
+# A tibble: 4 × 2
+  expression    median
+  <bch:expr>  <bch:tm>
+1 base         61.73ms
+2 stringrs    103.33ms
+3 parvenu_1    19.92ms
+4 parvenu_all   4.26ms
+
+Detect a fixed string (stringrs calls grepl(fixed = TRUE))
+# A tibble: 3 × 2
+  expression    median
+  <bch:expr>  <bch:tm>
+1 stringrs      42.9ms
+2 parvenu_1    20.63ms
+3 parvenu_all   3.81ms
+
+Detect in 1e4 strings of ~2200 bytes: the same text, longer strings
+# A tibble: 3 × 2
+  expression    median
+  <bch:expr>  <bch:tm>
+1 stringrs     13.97ms
+2 parvenu_1    51.95ms
+3 parvenu_all   6.82ms
+
+Detect in 1000 strings, called 1000 times
+# A tibble: 3 × 2
+  expression    median
+  <bch:expr>  <bch:tm>
+1 stringrs     228.2ms
+2 parvenu_1     57.1ms
+3 parvenu_all   58.4ms
+
+Detect an alternation of 1000 terms, 1e5 strings
+# A tibble: 3 × 2
+  expression      median
+  <bch:expr>    <bch:tm>
+1 stringrs       19.47ms
+2 parvenu_regex   9.21ms
+3 parvenu_terms   2.63ms
+
+10 regexes, each detected in 1e5 strings
+# A tibble: 3 × 2
+  expression      median
+  <bch:expr>    <bch:tm>
+1 stringrs       78.58ms
+2 parvenu_wide   13.51ms
+3 parvenu_pairs   3.96ms
+
+100 regexes, each detected in 1e5 strings
+# A tibble: 3 × 2
+  expression      median
+  <bch:expr>    <bch:tm>
+1 stringrs      601.96ms
+2 parvenu_wide  174.38ms
+3 parvenu_pairs   7.48ms
+
+R version 4.5.2 (2025-10-31)
+Platform: aarch64-apple-darwin20
+Running under: macOS Tahoe 26.5.2
+
+Matrix products: default
+BLAS:   /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib 
+LAPACK: /Library/Frameworks/R.framework/Versions/4.5-arm64/Resources/lib/libRlapack.dylib;  LAPACK version 3.12.1
+
+locale:
+[1] en_US.UTF-8/en_US.UTF-8/en_US.UTF-8/C/en_US.UTF-8/en_US.UTF-8
+
+time zone: Europe/Zurich
+tzcode source: internal
+
+attached base packages:
+[1] stats     graphics  grDevices utils     datasets  methods   base     
+
+other attached packages:
+[1] stringrs_0.0.0.9000 parvenu_0.0.0.9001 
+
+loaded via a namespace (and not attached):
+ [1] compiler_4.5.2  magrittr_2.0.5  bench_1.1.4     cli_3.6.6      
+ [5] parallel_4.5.2  pillar_1.11.1   glue_1.8.1      tibble_3.3.1   
+ [9] utf8_1.2.6      vctrs_0.7.3     lifecycle_1.0.5 pkgconfig_2.0.3
+[13] rlang_1.3.0     profmem_0.7.0  

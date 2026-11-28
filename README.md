@@ -29,8 +29,8 @@ backtracks.
 
 The gains are largest where base R is slow and the work is bound by CPU:
 matching text against a large dictionary of terms, and looking up
-millions of keys. [Below](#parvenu-stringfish-and-ahocorasick), it is
-compared with stringfish and ahocorasick, which also search text fast.
+millions of keys. [Below](#other-packages), it is compared with other
+packages that do some of the same.
 
 ## When the wait matters
 
@@ -141,9 +141,9 @@ plot(results)
     #> # A tibble: 3 × 2
     #>   expression   median
     #>   <bch:expr> <bch:tm>
-    #> 1 base          14.9s
-    #> 2 stringi        8.2s
-    #> 3 parvenu      19.7ms
+    #> 1 base         14.91s
+    #> 2 stringi       8.43s
+    #> 3 parvenu      8.05ms
 
 <img src="https://raw.githubusercontent.com/lhdjung/parvenu/figures/man/figures/README-dictionary-1.png" alt="Timings on a log scale: parvenu takes milliseconds, stringi and base R take seconds." width="100%" />
 
@@ -212,18 +212,18 @@ plot(results)
     #> # A tibble: 3 × 2
     #>   expression              median
     #>   <bch:expr>            <bch:tm>
-    #> 1 stringi                  4.96s
-    #> 2 parvenu (default)       2.55ms
-    #> 3 parvenu (ignore case)    2.6ms
+    #> 1 stringi                  4.88s
+    #> 2 parvenu (default)       2.53ms
+    #> 3 parvenu (ignore case)   2.72ms
 
 <img src="https://raw.githubusercontent.com/lhdjung/parvenu/figures/man/figures/README-term-1.png" alt="Timings on a log scale: parvenu takes milliseconds, a stringi loop over the terms takes seconds." width="100%" />
 
 `par_count_term()` counts the hits of the terms in each string. With
 `weights`, it sums their scores, as for scoring text against a sentiment
 lexicon. `par_which_term()` finds every term each string contains, for
-tagging, and `par_locate_term_all()` where each hit is, for highlighting.
-`par_replace_term()` replaces each term with its replacement:
-1,000 terms in 100,000 strings take 21ms, where stringi’s
+tagging, and `par_locate_term_all()` where each hit is, for
+highlighting. `par_replace_term()` replaces each term with its
+replacement: 1,000 terms in 100,000 strings take 21ms, where stringi’s
 `stri_replace_all_fixed(vectorize_all = FALSE)` takes 3.7s. With
 `fixed = FALSE`, the terms of every `_term` function are regexes,
 searched in one pass. That is slower than literal terms, but several
@@ -258,9 +258,9 @@ plot(results)
     #> # A tibble: 3 × 2
     #>   expression   median
     #>   <bch:expr> <bch:tm>
-    #> 1 base        251.6ms
-    #> 2 collapse    179.6ms
-    #> 3 parvenu      14.4ms
+    #> 1 base        245.3ms
+    #> 2 collapse    175.7ms
+    #> 3 parvenu      13.8ms
 
 <img src="https://raw.githubusercontent.com/lhdjung/parvenu/figures/man/figures/README-match-1.png" alt="Timings on a log scale: parvenu is about ten times faster than collapse and base R." width="100%" />
 
@@ -292,7 +292,9 @@ almost a second.
 ## Single calls
 
 Timed on 8 cores, against base R (the sections above and `bench/` have
-the details, and comparisons with collapse, stringi, stringfish, ahocorasick, and data.table):
+the details, and the [comparisons
+article](https://github.com/lhdjung/parvenu/blob/main/vignettes/articles/comparisons.Rmd)
+has other packages):
 
 | Function | Replaces | Task | Time | Base R | Speedup |
 |----|----|----|----|----|----|
@@ -345,56 +347,27 @@ variable. Every function takes `nthreads`, and
 `options(parvenu.threads = 2)` sets the default for a session. Inputs
 too small to keep that many threads busy use fewer.
 
-## parvenu, stringfish, and ahocorasick
+## Other packages
 
-Two other packages search text fast. [stringfish](https://github.com/traversc/stringfish) runs common string functions on several threads, with PCRE2 for regexes. [ahocorasick](https://github.com/Yousa-Mirage/r-ahocorasick) wraps the same Rust crate as parvenu's `_term` functions, on one thread. Where they overlap, parvenu is faster in all but one case. On 1 million strings of about 22 bytes, on 8 cores (`bench/stringfish-ahocorasick.R`):
-
-| Task | Other package | parvenu |
-|---|---|---|
-| Which strings contain any of 1,000 terms | ahocorasick: 0.32s | 25ms |
-| Hits of 1,000 terms in each string | ahocorasick: 0.41s | 31ms |
-| Where each hit of 1,000 terms is | ahocorasick: 0.37s | 43ms |
-| Replace 1,000 terms | ahocorasick: 0.54s | 82ms |
-| Detect a regex | stringfish: 29ms | 7ms |
-| Detect an alternation of 1,000 terms, in 100,000 strings | stringfish: 2.7s | 29ms |
-| Replace every digit, so that every string changes | stringfish: 0.18s | 0.20s |
-| `match()` of 10 million strings in 1 million keys | stringfish: 0.54s | 45ms |
-
-The gains have different sources:
-
-- **ahocorasick: threads, and the cost per string.** The search itself takes the same time in both, since it is the same automaton. But ahocorasick copies each string into Rust first, which costs more than searching a short string. For long documents, the gap is about the number of cores: on 10,000 strings of 2,200 bytes, the same text, both take 0.15s on one thread, and parvenu takes 27ms on 8.
-- **stringfish: the regex engine.** Both scale with threads. But PCRE2 backtracks, and Rust's regex crate doesn't. On one thread, parvenu detects a regex 3 to 5 times faster. It also compiles an alternation of literal terms into one automaton, where PCRE2 tries the terms one by one. Replacing is closer: only R's own thread can make R strings, and that takes most of the time when many strings change. stringfish is faster where every string changes.
-
-Some functions are in only one of the packages:
-
-- **Only parvenu:** counting, extracting, and locating regex matches, and capture groups. For terms: the first term in the order of `terms`, weights, whole words, regex terms, and ignoring case beyond ASCII. And the whole base R family, from `match()` and `duplicated()` to dates and `rank()`, of which stringfish covers only `match()`.
-- **Only stringfish:** splitting, substrings, pasting, `nchar()`, trimming, case and encoding conversion, and reading and writing lines. Its functions return their own lazy strings, so a chain of stringfish calls makes R strings only at the end.
-- **Only ahocorasick:** searching files, also as a stream. Its leftmost-longest matching is `par_replace_term()` with the longest terms first.
-
-## parvenu and process pools
-
+The [comparisons
+article](https://github.com/lhdjung/parvenu/blob/main/vignettes/articles/comparisons.Rmd)
+times parvenu against other packages that make some of the same work
+faster, and lists what each covers that the others don’t. For text,
+these are [stringi](https://stringi.gagolewski.com),
+[stringfish](https://github.com/traversc/stringfish),
+[ahocorasick](https://github.com/Yousa-Mirage/r-ahocorasick), and
+[stringrs](https://github.com/brancengregory/stringrs). For the base R
+family, they are [collapse](https://sebkrantz.github.io/collapse/) and
+[data.table](https://rdatatable.gitlab.io/data.table/). And for running
+base R itself in parallel, they are pools of R processes:
 [mizu](https://github.com/shikokuchuo/mizu) and
-[mirai](https://mirai.r-lib.org) run any R code in parallel, on pools of
-R processes. [mori](https://github.com/shikokuchuo/mori) shares R
-objects with such processes without copying them. parvenu is narrower:
-it has its own multithreaded versions of particular functions. Use the
-pools for model fits, bootstraps, and any other R code that parvenu
-doesn’t cover. For the functions it does cover, a single parvenu call is
-much faster than splitting the input across workers that each call base
-R. Each worker still runs base R’s code on one core. Also, the input has
-to reach the workers, and the results have to come back. On 8 cores,
-with the pools already started (`bench/process-pools.R`):
-
-| Task | Base R | mizu | mirai | mirai + mori | parvenu |
-|----|----|----|----|----|----|
-| `grepl(perl = TRUE)` on 1 million strings | 0.25s | 0.58s | 0.15s | 0.15s | 10ms |
-| `match()` of 10 million integers into 1 million keys | 0.25s | 0.62s | 0.37s | 0.29s | 15ms |
-| `as.Date()` on 1 million strings | 4.6s | 1.2s | 0.99s | 0.96s | 7ms |
-
-On one thread, parvenu takes 56ms, 71ms, and 33ms for these tasks. So
-most of its lead over base R comes from its own code rather than from
-threads: a regex engine that doesn’t backtrack, a faster hash table, and
-a parser for the common date formats.
+[mirai](https://mirai.r-lib.org), with
+[mori](https://github.com/shikokuchuo/mori). parvenu is faster in text
+search, by 2 to 10,000 times, except where every string is replaced, in
+which stringfish is slightly faster. It is also faster than the pools at
+what it covers, by 15 to 140 times. Against collapse it is mixed:
+parvenu is faster for numbers and lookups, collapse for some tasks on
+strings and groups.
 
 ## Regex syntax
 
