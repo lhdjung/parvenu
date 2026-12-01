@@ -18,3 +18,4 @@
 ^\.claude$
 ^man/figures/logo\.R$
 ^markdown$
+^man/figures/logo-large\.png$
