@@ -2,6 +2,12 @@
 # set in Linux Libertine, an open font (a libertine being a parvenu's cousin).
 # Before drawing, install Linux Libertine or its fork Libertinus Serif.
 
+# rsvg falls back to another font without a word, so check it is installed
+stopifnot(any(
+  c("Linux Libertine O", "Linux Libertine", "Libertinus Serif") %in%
+    systemfonts::system_fonts()$family
+))
+
 pts <- function(...) {
   p <- matrix(c(...), ncol = 2, byrow = TRUE)
   paste(sprintf("%.1f,%.1f", p[, 1], p[, 2]), collapse = " ")
@@ -10,7 +16,10 @@ pts <- function(...) {
 # A shard: one filled polygon, almost always a triangle.
 shard <- function(col, ...) {
   sprintf(
-    '<polygon points="%s" fill="%s" stroke="%s" stroke-width="0.8" stroke-linejoin="round"/>',
+    paste(
+      '<polygon points="%s" fill="%s" stroke="%s" stroke-width="0.8"',
+      'stroke-linejoin="round"/>'
+    ),
     pts(...),
     col,
     col
@@ -101,7 +110,10 @@ coat <- c(
 # Pinstripes: faint parallel lines, the "par" in parvenu, clipped to the coat.
 pinstripes <- c(
   sprintf('<clipPath id="coat">%s</clipPath>', paste(coat, collapse = "")),
-  '<g clip-path="url(#coat)" stroke="#e7c53a" stroke-width="1.6" stroke-opacity="0.45">',
+  paste(
+    '<g clip-path="url(#coat)" stroke="#e7c53a" stroke-width="1.6"',
+    'stroke-opacity="0.45">'
+  ),
   sprintf(
     '<line x1="%d" y1="360" x2="%d" y2="620"/>',
     seq(0, 560, 20),
@@ -238,7 +250,10 @@ font <- paste(
 )
 
 svg <- c(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 600" width="520" height="600">',
+  paste(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 600"',
+    'width="520" height="600">'
+  ),
   '<defs>',
   paste(
     '<linearGradient id="bg" x1="0" y1="0" x2="0.3" y2="1"><stop offset="0"',
@@ -263,7 +278,10 @@ svg <- c(
   sprintf('<text x="478" y="334" text-anchor="end" %s>venu</text>', font),
   '</g>',
   sprintf(
-    '<polygon points="%s" fill="none" stroke="#d9a62a" stroke-width="16" stroke-linejoin="round"/>',
+    paste(
+      '<polygon points="%s" fill="none" stroke="#d9a62a" stroke-width="16"',
+      'stroke-linejoin="round"/>'
+    ),
     hexs
   ),
   '</svg>'
