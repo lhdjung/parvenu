@@ -1,6 +1,10 @@
 # This script draws man/figures/logo.png; run from the package root. The text is
 # set in Linux Libertine, an open font (a libertine being a parvenu's cousin).
 # Before drawing, install Linux Libertine or its fork Libertinus Serif.
+#
+# A parvenu, a self-made man in his new finery: a hat, an orange cravat, a gold
+# watch. The pinstripes on his coat are parallel lines, the "par" in parvenu,
+# and the watch stands for the package's fast code.
 
 # rsvg falls back to another font without a word, so check it is installed
 stopifnot(any(
